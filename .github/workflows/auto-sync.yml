@@ -5,59 +5,41 @@ on:
     branches:
       - main
 
-  # 每天 00:00 UTC（北京时间 08:00）自动执行，如需改时间直接调整 cron
   schedule:
-    - cron: "0 0 * * *"
+    - cron: "0 21 * * *"
 
   workflow_dispatch: # 允许手动触发
+
+permissions:
+  contents: write
 
 jobs:
   auto-sync:
     runs-on: ubuntu-latest
-    # keep-active 需要推送保活提交，因此整体授予写权限
-    permissions:
-      contents: write
-
     steps:
-      # Step 0: 检出当前仓库代码
+      # Step 1: 检出当前仓库代码（仅 push 时 ModelScope 同步依赖此步骤）
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      # Step 1: 仅在 push 时同步仓库文件到 ModelScope 创空间并深度重启
+      # Step 2: 同步至 ModelScope Studio（同步完成后自动深度重启）
       - name: Sync Files to ModelScope
         if: github.event_name == 'push'
         uses: worm-holes/sync-to-ms-action@main
         with:
           token: ${{ secrets.MS_TOKEN }}
           repo: Genius-Society/qrcode_generator
+          sync_remote: "true"
+          restart: "true"
+          commit_msg: Auto sync at ${{ github.event.head_commit.timestamp }}
 
-      # Step 2: 仅在 push 时同步仓库文件到 HuggingFace 同名 Space（README/LICENSE/requirements.txt/.git* 自动忽略）
-      - name: Sync Files to HuggingFace
-        if: github.event_name == 'push'
-        uses: worm-holes/sync-to-hf-action@main
-        with:
-          token: ${{ secrets.HF_TOKEN }}
-          repo_id: Genius-Society/qrcode_generator
-          repo_type: space
-          delete_unlisted: "false"
-
-      # Step 3: 更新 ModelScope 创空间 SDK（gradio 版本 / 基础镜像）到最新，有更新时深度重启
-      - name: Update ModelScope Studio SDK
+      # Step 3: 更新 ModelScope Studio SDK
+      - name: Check ModelScope SDK Update
         uses: worm-holes/upd-ms-studio-sdk-action@main
         with:
           token: ${{ secrets.MS_TOKEN }}
           studio_id: Genius-Society/qrcode_generator
 
-      # Step 4: 更新 HuggingFace Space 的 SDK 到最新
-      - name: Update HuggingFace Space SDK
-        uses: worm-holes/upd-hf-space-sdk-action@main
-        with:
-          token: ${{ secrets.HF_TOKEN }}
-          repo: Genius-Society/qrcode_generator
-
-      # Step 5: 仅定时/手动触发时，仓库超过 58 天无提交则推送空提交（含 [skip ci]）防停用
-      - name: Keep repository active
+      # Step 4: 保持仓库活跃（超过 58 天无提交时推送空提交）
+      - name: Keep Repository Active
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         uses: worm-holes/keep-gh-ci-active-action@main
-        with:
-          days: "58"
